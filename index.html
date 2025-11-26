@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CleanMart Formulas</title>
+    
+    <!-- --- CONFIGURACIÓN DE ÍCONO Y PWA (NUEVO) --- -->
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🧪</text></svg>">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512' style='background-color:%233b82f6; border-radius: 20%25'%3E%3Cpath fill='white' d='M459.37 151.716c.325 4.548.325 9.097.325 13.645 0 138.72-105.583 298.558-298.558 298.558-59.452 0-114.68-17.219-161.137-47.106 8.447.974 16.568 1.299 25.34 1.299 49.055 0 94.213-16.568 130.274-44.832-46.132-.975-84.792-31.188-98.112-72.772 6.498.974 12.995 1.624 19.818 1.624 9.421 0 18.843-1.3 27.614-3.573-48.081-9.747-84.143-51.98-84.143-102.985v-1.299c13.969 7.797 30.214 12.67 47.431 13.319-28.264-18.843-46.781-51.005-46.781-87.391 0-19.492 5.197-37.36 14.294-52.954 51.655 63.675 129.3 105.258 216.365 109.807-1.624-7.797-2.599-15.918-2.599-24.04 0-57.828 46.782-104.934 104.934-104.934 30.213 0 57.502 12.67 76.67 33.137 23.715-4.548 46.456-13.32 66.599-25.34-7.798 24.366-24.366 44.833-46.132 57.827 21.117-2.273 41.584-8.122 60.426-16.243-14.292 20.791-32.161 39.308-52.628 54.253z' transform='scale(0.001 0.001)'/%3E%3Ctext x='50%25' y='50%25' font-size='300' text-anchor='middle' dy='.35em'%3E🧪%3C/text%3E%3C/svg%3E">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#1e293b">
+    
+    <!-- LIBRERÍAS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.29/jspdf.plugin.autotable.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/4.3.0/marked.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    
+    <style>
+        body { background-color: #f3f4f6; -webkit-tap-highlight-color: transparent; }
+        .modal-overlay { background-color: rgba(0, 0, 0, 0.5); }
+        input, select { font-size: 16px !important; }
+        .prose h1 { font-size: 1.2em; font-weight: bold; margin-bottom: 0.5em; }
+        .prose h2 { font-size: 1.1em; font-weight: bold; margin-top: 1em; margin-bottom: 0.5em; }
+        .prose ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 1em; }
+        .prose li { margin-bottom: 0.2em; }
+        .prose strong { color: #4b5563; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+        const CLAVE_MAESTRA = "Gusanagi";
+
+        // --- UTILS ---
+        const fmtNum = (n) => parseFloat(n).toFixed(2).replace(/\.00$/, '');
+
+        // --- COMPONENTE: MODAL PLANIFICADOR ---
+        function PlannerModal({ isOpen, onClose, formulas }) {
+            const [plan, setPlan] = useState({});
+            
+            if (!isOpen) return null;
+
+            const updatePlan = (id, qty) => {
+                const newPlan = { ...plan, [id]: qty };
+                if (qty <= 0) delete newPlan[id];
+                setPlan(newPlan);
+            };
+
+            const shoppingList = useMemo(() => {
+                const totals = {};
+                Object.entries(plan).forEach(([fId, qty]) => {
+                    const formula = formulas.find(f => f.id == fId);
+                    if (formula) {
+                        formula.ingredientes.forEach(ing => {
+                            const key = `${ing.nombre} (${ing.unidadUsada})`;
+                            if (!totals[key]) totals[key] = 0;
+                            totals[key] += (ing.cantidad * qty);
+                        });
+                    }
+                });
+                return Object.entries(totals).map(([name, qty]) => ({ name, qty }));
+            }, [plan, formulas]);
+
+            const generarPDF = () => {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+                const fecha = new Date().toLocaleDateString();
+                doc.setFillColor(230, 126, 34); doc.rect(0, 0, 210, 20, 'F');
+                doc.setTextColor(255, 255, 255); doc.setFontSize(16); doc.text("CLEANMART - LISTA DE COMPRAS", 10, 13);
+                doc.setTextColor(0, 0, 0); doc.setFontSize(10); doc.text(`Fecha: ${fecha}`, 10, 30);
+                let y = 45;
+                Object.entries(plan).forEach(([fId, qty]) => {
+                    const f = formulas.find(x => x.id == fId);
+                    doc.text(`- ${f.nombre}: ${qty} U`, 15, y); y += 6;
+                });
+                const tableData = shoppingList.map(item => [item.name.split(' (')[0], fmtNum(item.qty) + ' ' + item.name.split(' (')[1].replace(')', '')]);
+                doc.autoTable({ head: [['Materia Prima', 'Total Requerido']], body: tableData, startY: y + 5, theme: 'grid', headStyles: { fillColor: [230, 126, 34] } });
+                doc.save(`Compras_CleanMart_${fecha}.pdf`);
+            };
+
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay p-4">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg p-0 relative animate-bounce-in flex flex-col max-h-[90vh]">
+                        <div className="p-4 border-b bg-orange-500 text-white rounded-t-xl flex justify-between items-center">
+                            <h3 className="font-bold"><i className="fas fa-shopping-cart mr-2"></i>Planificador</h3>
+                            <button onClick={onClose}><i className="fas fa-times"></i></button>
+                        </div>
+                        <div className="p-4 overflow-y-auto flex-1">
+                            <div className="mb-6"><h4 className="text-xs font-bold text-gray-400 uppercase mb-2">1. Selecciona Producción</h4><div className="space-y-2">{formulas.map(f => (<div key={f.id} className="flex items-center justify-between bg-gray-50 p-2 rounded border"><span className="text-sm font-medium text-gray-700">{f.nombre}</span><div className="flex items-center gap-2"><input type="number" min="0" className="w-16 p-1 border rounded text-center text-sm" placeholder="0" onChange={(e) => updatePlan(f.id, parseFloat(e.target.value))} /><span className="text-xs text-gray-400">U</span></div></div>))}</div></div>
+                            {shoppingList.length > 0 && (<div><h4 className="text-xs font-bold text-gray-400 uppercase mb-2">2. Resumen Materia Prima</h4><div className="bg-blue-50 p-3 rounded-xl border border-blue-100"><table className="w-full text-sm"><tbody>{shoppingList.map((item, idx) => (<tr key={idx} className="border-b border-blue-100 last:border-0"><td className="py-1 text-gray-600">{item.name.split(' (')[0]}</td><td className="py-1 text-right font-bold text-blue-700">{fmtNum(item.qty)} <span className="text-xs font-normal">{item.name.split(' (')[1].replace(')', '')}</span></td></tr>))}</tbody></table></div></div>)}
+                        </div>
+                        <div className="p-4 border-t bg-gray-50"><button onClick={generarPDF} disabled={shoppingList.length === 0} className={`w-full py-3 rounded-xl font-bold text-white shadow transition ${shoppingList.length > 0 ? 'bg-orange-500 hover:bg-orange-600' : 'bg-gray-300 cursor-not-allowed'}`}><i className="fas fa-file-pdf mr-2"></i> DESCARGAR LISTA PDF</button></div>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- COMPONENTE: MODAL IA (AUTO-EJECUCIÓN) ---
+        function AIModal({ isOpen, onClose, promptText, apiKey }) {
+            const [loading, setLoading] = useState(false);
+            const [response, setResponse] = useState(null);
+            const [error, setError] = useState(null);
+            const hasFetched = useRef(false); 
+
+            useEffect(() => {
+                if (isOpen && apiKey && !hasFetched.current) {
+                    hasFetched.current = true;
+                    consultarGemini();
+                }
+                if (!isOpen) {
+                    hasFetched.current = false;
+                    setResponse(null);
+                    setError(null);
+                    setLoading(false);
+                }
+            }, [isOpen, apiKey]);
+
+            if (!isOpen) return null;
+
+            const consultarGemini = async () => {
+                setLoading(true); setError(null);
+                try {
+                    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ contents: [{ parts: [{ text: promptText + "\n\nResponde en español, usa markdown. Sé directo y experto." }] }] })
+                    });
+                    const data = await res.json();
+                    if (data.error) throw new Error(data.error.message);
+                    setResponse(data.candidates[0].content.parts[0].text);
+                } catch (err) { setError(err.message); } finally { setLoading(false); }
+            };
+
+            const copiar = () => {
+                const ta = document.createElement("textarea"); ta.value = promptText; document.body.appendChild(ta); ta.select();
+                try { document.execCommand('copy'); alert("✅ Copiado"); } catch (e) { alert("Error al copiar"); }
+                document.body.removeChild(ta);
+            };
+
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay p-4">
+                    <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg p-0 relative animate-bounce-in flex flex-col max-h-[90vh]">
+                        <div className="p-4 border-b bg-gradient-to-r from-purple-600 to-indigo-600 rounded-t-xl text-white flex justify-between"><h3 className="font-bold"><i className="fas fa-robot mr-2"></i>Asistente Químico</h3><button onClick={onClose}><i className="fas fa-times"></i></button></div>
+                        <div className="p-6 overflow-y-auto">
+                            {!apiKey && !loading && !response && (
+                                <div className="text-center p-4">
+                                    <div className="text-yellow-500 text-4xl mb-2"><i className="fas fa-exclamation-triangle"></i></div>
+                                    <p className="font-bold text-gray-700">API Key no configurada</p>
+                                    <p className="text-xs text-gray-500 mb-4">Ve a Configuración (Engrane) para activar la IA.</p>
+                                    <button onClick={copiar} className="px-4 py-2 bg-gray-100 rounded text-sm font-bold text-gray-600">Copiar Texto Manual</button>
+                                </div>
+                            )}
+
+                            {loading && (
+                                <div className="text-center py-10">
+                                    <div className="text-purple-600 text-3xl mb-3 animate-spin"><i className="fas fa-circle-notch"></i></div>
+                                    <p className="text-sm font-bold text-purple-800 animate-pulse">Analizando fórmula química...</p>
+                                    <p className="text-xs text-gray-400">Revisando estabilidad y costos</p>
+                                </div>
+                            )}
+
+                            {error && (
+                                <div className="p-4 bg-red-50 border border-red-100 rounded-xl">
+                                    <div className="text-red-600 font-bold text-sm mb-1"><i className="fas fa-times-circle mr-1"></i> Error de Consulta</div>
+                                    <div className="text-xs text-red-500 break-words">{error}</div>
+                                    <button onClick={consultarGemini} className="mt-3 text-xs bg-red-100 text-red-700 px-3 py-1 rounded font-bold">Reintentar</button>
+                                </div>
+                            )}
+
+                            {response && (
+                                <div>
+                                    <div className="flex justify-between items-center mb-3 border-b pb-2">
+                                        <span className="text-xs font-bold text-purple-600 uppercase tracking-widest">Informe Técnico</span>
+                                        <button onClick={copiar} className="text-xs text-gray-400 hover:text-gray-600"><i className="fas fa-copy mr-1"></i> Copiar Consulta Original</button>
+                                    </div>
+                                    <div className="prose text-sm text-gray-700 leading-relaxed" dangerouslySetInnerHTML={{ __html: marked.parse(response) }}></div>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- COMPONENTE: MODAL CONTRASEÑA ---
+        function PasswordModal({ isOpen, onClose, onSuccess, actionTitle }) {
+            const [pass, setPass] = useState(""); const [err, setErr] = useState(false);
+            if(!isOpen) return null;
+            const check = () => { if(pass===CLAVE_MAESTRA){setPass("");setErr(false);onSuccess()}else{setErr(true);setPass("")} };
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay p-4">
+                    <div className="bg-white rounded-xl p-6 w-full max-w-xs text-center">
+                        <div className="bg-red-100 text-red-600 w-12 h-12 rounded-full flex items-center justify-center mx-auto mb-2"><i className="fas fa-lock"></i></div>
+                        <h3 className="font-bold text-gray-800 mb-4">{actionTitle}</h3>
+                        <input type="password" autoFocus className="w-full p-3 border rounded-lg text-center mb-3" placeholder="••••" value={pass} onChange={e=>{setPass(e.target.value);setErr(false)}} />
+                        {err && <p className="text-xs text-red-500 font-bold mb-2">Incorrecta</p>}
+                        <div className="flex gap-2"><button onClick={onClose} className="flex-1 py-2 bg-gray-100 rounded">Cancelar</button><button onClick={check} className="flex-1 py-2 bg-blue-600 text-white rounded">Entrar</button></div>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- COMPONENTE: DATA MODAL ---
+        function DataModal({ isOpen, onClose, insumos, formulas, onImport, apiKey, setApiKey }) {
+            const [json, setJson] = useState(""); const [mode, setMode] = useState('menu'); const [tmpKey, setTmpKey] = useState(apiKey||"");
+            if(!isOpen) return null;
+            const exportar = () => { setJson(JSON.stringify({insumos, formulas, date: new Date()})); setMode('export'); };
+            const copiarAlPortapapeles = () => { const ta = document.createElement("textarea"); ta.value = json; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); alert("✅ Copiado"); } catch { alert("Error"); } document.body.removeChild(ta); };
+            const importar = () => { try { const d = JSON.parse(json); if(d.insumos) onImport(d); else alert("Inválido"); } catch { alert("Error"); } };
+            const saveKey = () => { setApiKey(tmpKey); alert("Guardado"); setMode('menu'); };
+            const descargarArchivo = () => { const blob = new Blob([json], {type: "application/json"}); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; const fecha = new Date().toISOString().slice(0,10); link.download = `Respaldo_CleanMart_${fecha}.json`; document.body.appendChild(link); link.click(); document.body.removeChild(link); };
+            const handleFileUpload = (e) => { const file = e.target.files[0]; if (!file) return; const reader = new FileReader(); reader.onload = (e) => setJson(e.target.result); reader.readAsText(file); };
+
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center modal-overlay p-4">
+                    <div className="bg-white rounded-xl w-full max-w-md p-6 relative">
+                        <button onClick={onClose} className="absolute top-4 right-4"><i className="fas fa-times"></i></button>
+                        <h2 className="text-xl font-bold mb-4"><i className="fas fa-cog text-blue-500 mr-2"></i>Configuración</h2>
+                        {mode==='menu' && <div className="space-y-3">
+                            <button onClick={()=>setMode('apikey')} className="w-full p-4 bg-purple-50 border border-purple-100 rounded-xl text-left"><div className="font-bold text-purple-900">🔑 API IA</div><div className="text-xs text-purple-600">{apiKey?'Configurada':'Sin configurar'}</div></button>
+                            <button onClick={exportar} className="w-full p-4 bg-blue-50 border border-blue-100 rounded-xl text-left"><div className="font-bold text-blue-900">⬇️ Exportar Datos</div></button>
+                            <button onClick={()=>setMode('import')} className="w-full p-4 bg-orange-50 border border-orange-100 rounded-xl text-left"><div className="font-bold text-orange-900">⬆️ Importar Datos</div></button>
+                        </div>}
+                        {mode==='apikey' && <div><h3 className="font-bold mb-2">Google Gemini API Key</h3><input type="password" value={tmpKey} onChange={e=>setTmpKey(e.target.value)} className="w-full p-2 border rounded mb-3" /><button onClick={saveKey} className="w-full py-2 bg-purple-600 text-white rounded">Guardar</button></div>}
+                        {mode==='export' && <div><textarea readOnly value={json} className="w-full p-2 border rounded text-xs h-24 mb-2"></textarea><div className="flex flex-col gap-2"><button onClick={copiarAlPortapapeles} className="w-full py-3 bg-blue-600 text-white rounded-lg text-sm font-bold shadow">Copiar Código</button><button onClick={descargarArchivo} className="w-full py-3 bg-green-600 text-white rounded-lg text-sm font-bold shadow">Descargar .JSON</button><button onClick={()=>setMode('menu')} className="w-full py-2 bg-gray-200 rounded-lg text-sm font-bold text-gray-600 mt-2">Volver</button></div></div>}
+                        {mode==='import' && <div><label className="flex items-center justify-center w-full p-3 mb-3 border-2 border-dashed border-orange-300 rounded-lg bg-orange-50 cursor-pointer hover:bg-orange-100 transition text-orange-700 font-bold text-xs"><i className="fas fa-folder-open mr-2"></i> Abrir Archivo<input type="file" accept=".json" className="hidden" onChange={handleFileUpload} /></label><textarea value={json} onChange={e=>setJson(e.target.value)} className="w-full p-2 border rounded text-xs h-24 mb-2" placeholder="Pega código..."></textarea><button onClick={importar} className="w-full py-2 bg-orange-500 text-white rounded mb-2">Restaurar</button><button onClick={()=>setMode('menu')} className="w-full py-2 bg-gray-100 rounded">Volver</button></div>}
+                    </div>
+                </div>
+            );
+        }
+
+        // --- PRODUCCIÓN CARD ---
+        function ProduccionCard({ f, onDelete, onAnalyze, onEdit, onClone }) {
+            const [kilos, setKilos] = useState(1);
+            const [precioManual, setPrecioManual] = useState(""); 
+            const costoTot = f.costoTotal * kilos;
+            const ventaSugerida = f.precio * kilos;
+            const ventaFinal = precioManual !== "" ? parseFloat(precioManual) : ventaSugerida;
+            const ganancia = ventaFinal - costoTot;
+            const margenReal = costoTot > 0 ? ((ganancia / costoTot) * 100) : 0;
+            const margenObjetivo = parseFloat(f.margen);
+
+            let colorMargen = "text-green-600"; let bgMargen = "bg-green-100";
+            if (margenReal < 0) { colorMargen = "text-red-600"; bgMargen = "bg-red-100"; }
+            else if (margenReal < margenObjetivo) { colorMargen = "text-yellow-600"; bgMargen = "bg-yellow-100"; }
+
+            const generarPDF = () => {
+                const { jsPDF } = window.jspdf; const doc = new jsPDF();
+                doc.setFillColor(41, 128, 185); doc.rect(0, 0, 210, 20, 'F'); doc.setTextColor(255); doc.setFontSize(16); doc.text("CLEANMART - ORDEN", 10, 13);
+                doc.setTextColor(0); doc.setFontSize(12); doc.text(`Producto: ${f.nombre}`, 10, 30); doc.text(`Cant: ${kilos} U`, 10, 38);
+                const body = f.ingredientes.map(i => [i.nombre, `${fmtNum(i.cantidad * kilos)} ${i.unidadUsada}`]);
+                doc.autoTable({ head: [['Ingrediente', 'Cantidad']], body, startY: 45 });
+                doc.save(`Orden_${f.nombre}.pdf`);
+            };
+
+            return (
+                <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden mb-4">
+                    <div className="p-4 border-b bg-gray-50 flex justify-between items-start">
+                        <div><h3 className="font-bold text-lg text-gray-800">{f.nombre}</h3><span className="text-xs text-gray-500">Meta: {f.margen}% Margen</span></div>
+                        <div className="flex gap-2 text-gray-400">
+                            <button onClick={generarPDF} className="hover:text-blue-600" title="PDF"><i className="fas fa-file-pdf"></i></button>
+                            <button onClick={() => onAnalyze(f.nombre, f.ingredientes)} className="hover:text-purple-600" title="IA"><i className="fas fa-robot"></i></button>
+                            <button onClick={() => onClone(f)} className="hover:text-cyan-500" title="Clonar"><i className="fas fa-copy"></i></button>
+                            <button onClick={() => onEdit(f)} className="hover:text-orange-500" title="Editar"><i className="fas fa-pencil-alt"></i></button>
+                            <button onClick={() => onDelete(f)} className="hover:text-red-500" title="Eliminar"><i className="fas fa-trash"></i></button>
+                        </div>
+                    </div>
+                    <div className="p-4">
+                        <div className="flex gap-4 mb-4">
+                            <div className="w-1/2"><label className="text-[10px] font-bold text-gray-400 block mb-1 uppercase">Fabricar</label><div className="flex items-center border rounded bg-white"><input type="number" value={kilos} onChange={e => setKilos(Math.max(0.1, parseFloat(e.target.value)))} className="w-full p-2 font-bold text-center outline-none text-gray-700" /><span className="text-xs text-gray-400 pr-2">U</span></div></div>
+                            <div className="w-1/2"><label className="text-[10px] font-bold text-blue-400 block mb-1 uppercase">Precio Venta</label><div className="flex items-center border-2 border-blue-100 rounded bg-white"><span className="text-gray-400 pl-2">$</span><input type="number" value={precioManual} placeholder={fmtNum(ventaSugerida)} onChange={e => setPrecioManual(e.target.value)} className="w-full p-2 font-bold text-center outline-none text-blue-700" /></div></div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 text-center mb-4 text-xs">
+                            <div className="p-2 bg-gray-50 rounded"><div className="text-gray-400 font-bold">COSTO</div><div className="font-bold">${fmtNum(costoTot)}</div></div>
+                            <div className="p-2 bg-gray-50 rounded"><div className="text-gray-400 font-bold">GANANCIA</div><div className={`font-bold ${ganancia<0?'text-red-600':'text-green-600'}`}>${fmtNum(ganancia)}</div></div>
+                            <div className="p-2 bg-gray-50 rounded"><div className="text-gray-400 font-bold">MARGEN</div><div className={`font-bold ${margenReal<0?'text-red-600':margenReal<f.margen?'text-yellow-600':'text-green-600'}`}>{fmtNum(margenReal)}%</div></div>
+                        </div>
+                        <div className="bg-slate-50 rounded p-3 text-sm">
+                            <div className="text-[10px] font-bold text-gray-400 mb-2 uppercase">Mezcla</div>
+                            {f.ingredientes.map((i, idx) => (<div key={idx} className="flex justify-between py-1 border-b border-dashed border-gray-200 last:border-0"><span className="text-gray-600">{i.nombre}</span><span className="font-bold text-slate-700">{fmtNum(i.cantidad*kilos)} {i.unidadUsada}</span></div>))}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- APP CORE ---
+        function App() {
+            const [tab, setTab] = useState('insumos');
+            const [insumos, setInsumos] = useState(() => JSON.parse(localStorage.getItem('cm_insumos')) || []);
+            const [formulas, setFormulas] = useState(() => JSON.parse(localStorage.getItem('cm_formulas')) || []);
+            const [apiKey, setApiKey] = useState(() => localStorage.getItem('cm_apikey') || "");
+            const [editData, setEditData] = useState(null); 
+
+            const [modals, setModals] = useState({ data: false, pass: false, ai: false, planner: false });
+            const [pending, setPending] = useState(null); 
+            const [aiPrompt, setAiPrompt] = useState("");
+
+            useEffect(() => localStorage.setItem('cm_insumos', JSON.stringify(insumos)), [insumos]);
+            useEffect(() => localStorage.setItem('cm_formulas', JSON.stringify(formulas)), [formulas]);
+            useEffect(() => localStorage.setItem('cm_apikey', apiKey), [apiKey]);
+
+            const reqAuth = (action, data) => { setPending({ action, data }); setModals({ ...modals, pass: true }); };
+            const onAuth = () => {
+                const { action, data } = pending;
+                if (action === 'SETTINGS') setModals({ ...modals, pass: false, data: true });
+                if (action === 'IMPORT') { setInsumos(data.insumos); setFormulas(data.formulas); alert("✅ Restaurado"); setModals({ ...modals, pass: false }); }
+                if (action === 'EDIT_FORMULA') { setEditData({ ...data, mode: 'edit' }); setTab('crear'); setModals({ ...modals, pass: false }); }
+            };
+
+            const handleClone = (f) => {
+                setEditData({ ...f, mode: 'clone' });
+                setTab('crear');
+            };
+
+            const handleAI = (n, m) => { 
+                let t = `Revisa fórmula: "${n}".\nIngredientes (base 1U):\n`; m.forEach(x => t += `- ${x.nombre}: ${x.cantidad} ${x.unidadUsada}\n`); t += `\nAnaliza:\n1. Funcionalidad\n2. Incompatibilidades\n3. Mejoras costo/calidad`;
+                setAiPrompt(t); setModals({ ...modals, ai: true }); 
+            };
+
+            return (
+                <div className="max-w-md mx-auto bg-white min-h-screen shadow-lg flex flex-col relative">
+                    <DataModal isOpen={modals.data} onClose={() => setModals({...modals, data: false})} insumos={insumos} formulas={formulas} apiKey={apiKey} setApiKey={setApiKey} onImport={(d) => { setModals({...modals, data:false}); reqAuth('IMPORT', d); }} />
+                    <PasswordModal isOpen={modals.pass} onClose={() => setModals({...modals, pass: false})} onSuccess={onAuth} actionTitle="Autorizar Acción" />
+                    <AIModal isOpen={modals.ai} onClose={() => setModals({...modals, ai: false})} promptText={aiPrompt} apiKey={apiKey} />
+                    <PlannerModal isOpen={modals.planner} onClose={() => setModals({...modals, planner: false})} formulas={formulas} />
+
+                    <div className="bg-slate-800 p-4 text-white flex justify-between items-center sticky top-0 z-40 shadow-md">
+                        <h1 className="text-lg font-bold truncate"><i className="fas fa-flask mr-2 text-yellow-400"></i>CleanMart Formulas</h1>
+                        <div className="flex items-center gap-3">
+                            <button onClick={() => reqAuth('SETTINGS')} className="text-gray-300 hover:text-white"><i className="fas fa-cog text-xl"></i></button>
+                            <span className="text-xs bg-slate-700 px-2 py-1 rounded text-yellow-400 font-mono shrink-0">V4.7</span>
+                        </div>
+                    </div>
+
+                    <div className="flex-1 p-4 pb-24 overflow-y-auto bg-gray-50">
+                        {tab === 'insumos' && <TabInsumos insumos={insumos} setInsumos={setInsumos} reqAuth={reqAuth} />}
+                        {tab === 'crear' && <TabCrear insumos={insumos} formulas={formulas} setFormulas={setFormulas} onAnalyze={handleAI} editingData={editData} clearEdit={() => setEditData(null)} />}
+                        {tab === 'produccion' && <TabProduccion formulas={formulas} setFormulas={setFormulas} onAnalyze={handleAI} onEdit={(f) => reqAuth('EDIT_FORMULA', f)} onClone={handleClone} openPlanner={() => setModals({...modals, planner: true})} reqAuth={reqAuth} />}
+                    </div>
+
+                    <div className="fixed bottom-0 w-full max-w-md bg-white border-t border-gray-200 flex justify-around py-3 pb-5 z-40 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)]">
+                        <NavBtn icon="fa-boxes-stacked" label="Materia Prima" id="insumos" active={tab} set={setTab} />
+                        <NavBtn icon="fa-vial" label="Formular" id="crear" active={tab} set={setTab} />
+                        <NavBtn icon="fa-clipboard-list" label="Producir" id="produccion" active={tab} set={setTab} />
+                    </div>
+                </div>
+            );
+        }
+
+        const NavBtn = ({ icon, label, id, active, set }) => (
+            <button onClick={() => set(id)} className={`flex flex-col items-center w-1/3 transition-colors ${active === id ? 'text-blue-600' : 'text-gray-400'}`}>
+                <i className={`fas ${icon} text-xl mb-1 transform ${active === id ? 'scale-110' : ''}`}></i><span className="text-[10px] font-bold uppercase">{label}</span>
+            </button>
+        );
+
+        function TabInsumos({ insumos, setInsumos }) {
+            const [form, setForm] = useState({ nombre: '', costo: '', cant: '', unidad: 'kg' });
+            const [editId, setEditId] = useState(null);
+            const [filter, setFilter] = useState("");
+            const [modal, setModal] = useState(false);
+            const [delId, setDelId] = useState(null);
+            const [pendingAction, setPendingAction] = useState(null); // { type, item }
+
+            const guardar = () => {
+                if (!form.nombre || !form.costo) return alert("Datos incompletos");
+                const costoU = parseFloat(form.costo)/parseFloat(form.cant);
+                if (editId) {
+                    setInsumos(insumos.map(i => i.id === editId ? { ...form, id: editId, costoU, nombre: form.nombre.toUpperCase() } : i));
+                    setEditId(null);
+                } else {
+                    setInsumos([...insumos, { ...form, id: Date.now(), costoU, nombre: form.nombre.toUpperCase() }]);
+                }
+                setForm({ nombre: '', costo: '', cant: '', unidad: 'kg' });
+            };
+
+            const solicitarAccion = (type, item) => { setPendingAction({type, item}); setModal(true); };
+            const ejecutarAccion = () => {
+                setModal(false);
+                if (pendingAction.type === 'edit') { setForm({...pendingAction.item}); setEditId(pendingAction.item.id); window.scrollTo({top:0,behavior:'smooth'}); }
+                else if (pendingAction.type === 'delete') { setInsumos(insumos.filter(i=>i.id!==pendingAction.item.id)); if(editId===pendingAction.item.id){setEditId(null);setForm({ nombre: '', costo: '', cant: '', unidad: 'kg' });} }
+                setPendingAction(null);
+            };
+
+            return (
+                <div className="space-y-4">
+                    <PasswordModal isOpen={modal} onClose={()=>setModal(false)} onSuccess={ejecutarAccion} actionTitle={pendingAction?.type==='edit'?"Editar":"Eliminar"} />
+                    <div className={`p-4 rounded-xl border-2 ${editId?'bg-orange-50 border-orange-200':'bg-white border-blue-100'}`}>
+                        <h3 className={`font-bold mb-3 ${editId?'text-orange-700':'text-blue-800'}`}>{editId?'EDITANDO':'NUEVA MATERIA PRIMA'}</h3>
+                        <input className="w-full p-2 border rounded mb-2" placeholder="Nombre" value={form.nombre} onChange={e=>setForm({...form, nombre:e.target.value})} />
+                        <div className="flex gap-2 mb-2"><input type="number" className="w-1/2 p-2 border rounded" placeholder="Costo" value={form.costo} onChange={e=>setForm({...form, costo:e.target.value})} /><div className="flex w-1/2 gap-1"><input type="number" className="w-2/3 p-2 border rounded" placeholder="Cant" value={form.cant} onChange={e=>setForm({...form, cant:e.target.value})} /><select className="w-full p-2 border rounded bg-white text-sm" value={form.unidad} onChange={e=>setForm({...form, unidad:e.target.value})}><option value="kg">kg</option><option value="litros">L</option><option value="gramos">g</option><option value="ml">ml</option><option value="piezas">pz</option></select></div></div>
+                        <button onClick={guardar} className={`w-full py-2 rounded text-white font-bold ${editId?'bg-orange-500':'bg-blue-600'}`}>{editId?'ACTUALIZAR':'GUARDAR'}</button>
+                        {editId && <button onClick={()=>{setEditId(null); setForm({ nombre: '', costo: '', cant: '', unidad: 'kg' })}} className="w-full mt-1 text-xs text-gray-500">Cancelar</button>}
+                    </div>
+                    <div>
+                        <input className="w-full p-2 border rounded-lg mb-2 text-sm" placeholder="🔍 Buscar..." value={filter} onChange={e=>setFilter(e.target.value)} />
+                        <div className="space-y-2">{insumos.filter(i=>i.nombre.includes(filter.toUpperCase())).map(i=>(<div key={i.id} className="bg-white p-3 rounded shadow-sm flex justify-between items-center"><div><div className="font-bold text-gray-800">{i.nombre}</div><div className="text-xs text-gray-500">${i.costo} / {i.cant} {i.unidad}</div></div><div className="flex gap-2"><button onClick={()=>solicitarAccion('edit',i)} className="text-blue-500 p-2"><i className="fas fa-pencil-alt"></i></button><button onClick={()=>solicitarAccion('delete',i)} className="text-red-500 p-2"><i className="fas fa-trash"></i></button></div></div>))}</div>
+                    </div>
+                </div>
+            );
+        }
+
+        function TabCrear({ insumos, formulas, setFormulas, onAnalyze, editingData, clearEdit }) {
+            const [mezcla, setMezcla] = useState([]);
+            const [form, setForm] = useState({ nombre: '', envase: 0, margen: 50 });
+            const [selId, setSelId] = useState(''); const [cant, setCant] = useState(''); const [uni, setUni] = useState('gramos');
+
+            useEffect(() => {
+                if (editingData) {
+                    setForm({ nombre: editingData.nombre, envase: editingData.envase, margen: editingData.margen });
+                    setMezcla(editingData.ingredientes);
+                }
+            }, [editingData]);
+
+            const agregar = () => {
+                if (!selId || !cant) return;
+                const ins = insumos.find(i => i.id == selId);
+                let f = 1;
+                if ((uni === 'gramos' || uni === 'ml') && (ins.unidad === 'kg' || ins.unidad === 'litros')) f = 0.001;
+                else if ((uni === 'kg' || uni === 'litros') && (ins.unidad === 'gramos' || ins.unidad === 'ml')) f = 1000;
+                setMezcla([...mezcla, { ...ins, cantidad: cant, unidadUsada: uni, costoReal: (parseFloat(cant) * f) * ins.costoU, uid: Date.now() }]); setCant(''); setSelId(''); setUni('gramos');
+            };
+
+            const guardar = () => {
+                if (!form.nombre || !mezcla.length) return alert("Faltan datos");
+                const cmp = mezcla.reduce((s, i) => s + i.costoReal, 0);
+                const ctot = cmp + parseFloat(form.envase || 0);
+                const pven = ctot * (1 + (parseFloat(form.margen)/100));
+                const nueva = { id: (editingData && editingData.mode === 'edit') ? editingData.id : Date.now(), nombre: form.nombre.toUpperCase(), ingredientes: mezcla, costoMP: cmp, envase: parseFloat(form.envase||0), costoTotal: ctot, precio: pven, margen: form.margen };
+                
+                if (editingData && editingData.mode === 'edit') {
+                    setFormulas(formulas.map(f => f.id === editingData.id ? nueva : f));
+                    clearEdit(); alert("Actualizado");
+                } else {
+                    setFormulas([...formulas, nueva]);
+                    alert(editingData ? "Clonado Exitosamente" : "Creado");
+                    if (editingData) clearEdit();
+                }
+                if (!editingData) { setMezcla([]); setForm({ nombre: '', envase: 0, margen: 50 }); }
+            };
+
+            const cancelar = () => { clearEdit(); setMezcla([]); setForm({ nombre: '', envase: 0, margen: 50 }); };
+
+            return (
+                <div className="space-y-6">
+                    {editingData && <div className={`p-2 text-center font-bold rounded flex justify-between items-center px-4 ${editingData.mode==='clone' ? 'bg-cyan-100 text-cyan-800' : 'bg-orange-100 text-orange-800'}`}><span>{editingData.mode==='clone' ? '📑 CLONANDO: ' : '✏️ EDITANDO: '}{editingData.nombre}</span><button onClick={cancelar} className="text-xs underline">Cancelar</button></div>}
+                    <div className="bg-white p-5 rounded-2xl shadow-sm border border-blue-100">
+                        <h3 className="text-xs font-bold text-blue-500 uppercase tracking-widest mb-3">1. Agregar Materia Prima (Base 1 kg)</h3>
+                        <div className="space-y-3">
+                            <select className="w-full p-3 border rounded-lg bg-gray-50" value={selId} onChange={e => setSelId(e.target.value)}><option value="">-- Seleccionar Materia Prima --</option>{insumos.map(i => <option key={i.id} value={i.id}>{i.nombre}</option>)}</select>
+                            <div className="flex gap-2"><input type="number" className="w-1/2 p-3 border rounded-lg bg-gray-50" placeholder="Cant." value={cant} onChange={e => setCant(e.target.value)} /><select className="w-1/2 p-3 border rounded-lg bg-gray-50" value={uni} onChange={e => setUni(e.target.value)}><option value="gramos">g</option><option value="ml">ml</option><option value="kg">kg</option><option value="litros">L</option></select></div>
+                            <button onClick={agregar} className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold shadow-lg active:scale-95 transition">AGREGAR A MEZCLA</button>
+                        </div>
+                    </div>
+                    {mezcla.length > 0 && (
+                        <div className="bg-white rounded-2xl shadow-sm border overflow-hidden">
+                            <div className="bg-gray-100 px-4 py-2 text-xs font-bold text-gray-500 flex justify-between"><span>INGREDIENTES</span><span>COSTO</span></div>
+                            {mezcla.map(m => (<div key={m.uid} className="p-3 border-b flex justify-between items-center"><div><div className="font-bold text-gray-700">{m.nombre}</div><div className="text-xs text-gray-400">{m.cantidad} {m.unidadUsada}</div></div><div className="flex items-center gap-3"><span className="font-mono font-bold text-gray-600">${m.costoReal.toFixed(2)}</span><button onClick={() => setMezcla(mezcla.filter(x => x.uid !== m.uid))} className="text-red-400"><i className="fas fa-times-circle"></i></button></div></div>))}
+                            <div className="p-3 bg-blue-50 flex justify-between font-bold text-blue-800"><span>Subtotal MP: ${mezcla.reduce((s, i) => s + i.costoReal, 0).toFixed(2)}</span><button onClick={() => onAnalyze(form.nombre, mezcla)} className="text-xs bg-purple-100 text-purple-700 px-3 py-1 rounded-full flex items-center gap-1 hover:bg-purple-200 transition"><i className="fas fa-robot"></i> Analizar</button></div>
+                        </div>
+                    )}
+                    <div className="bg-white p-5 rounded-2xl shadow-sm border border-green-100">
+                        <h3 className="text-xs font-bold text-green-600 uppercase tracking-widest mb-3">2. Finalizar y Guardar</h3>
+                        <input className="w-full p-3 border rounded-lg mb-3 bg-gray-50" placeholder="Nombre Producto (ej. CLORO)" value={form.nombre} onChange={e => setForm({...form, nombre: e.target.value})} />
+                        <div className="flex gap-3 mb-4"><div className="w-1/2"><label className="text-xs text-gray-400 font-bold ml-1">ENVASE ($)</label><input type="number" className="w-full p-3 border rounded-lg bg-gray-50" value={form.envase} onChange={e => setForm({...form, envase: e.target.value})} /></div><div className="w-1/2"><label className="text-xs text-gray-400 font-bold ml-1">MARGEN (%)</label><input type="number" className="w-full p-3 border rounded-lg bg-gray-50" value={form.margen} onChange={e => setForm({...form, margen: e.target.value})} /></div></div>
+                        <button onClick={guardar} className={`w-full text-white py-3 rounded-xl font-bold shadow-lg active:scale-95 transition ${editingData && editingData.mode === 'edit' ? 'bg-orange-500' : editingData && editingData.mode === 'clone' ? 'bg-cyan-600' : 'bg-green-600'}`}>
+                            {editingData && editingData.mode === 'edit' ? 'ACTUALIZAR FÓRMULA' : editingData && editingData.mode === 'clone' ? 'GUARDAR CLON' : 'GUARDAR FÓRMULA'}
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+
+        function TabProduccion({ formulas, setFormulas, onAnalyze, onEdit, onClone, openPlanner }) {
+            const [busqueda, setBusqueda] = useState("");
+            const [modal, setModal] = useState(false);
+            const [delId, setDelId] = useState(null);
+            const filtradas = formulas.filter(f => f.nombre.includes(busqueda.toUpperCase()));
+
+            return (
+                <div className="space-y-4">
+                    <PasswordModal isOpen={modal} onClose={()=>setModal(false)} onSuccess={()=>{setFormulas(formulas.filter(f=>f.id!==delId)); setModal(false);}} actionTitle="Eliminar" />
+                    <div className="sticky top-0 bg-white p-3 rounded-xl shadow-sm border z-10 mb-2 space-y-2">
+                        <button onClick={openPlanner} className="w-full py-2 bg-orange-500 text-white font-bold rounded-lg shadow-sm flex items-center justify-center gap-2"><i className="fas fa-list-check"></i> Planificar Compras (Lista)</button>
+                        <div className="relative"><i className="fas fa-search absolute left-3 top-3 text-gray-400"></i><input className="w-full py-2 pl-10 pr-4 rounded-lg bg-gray-100 outline-none" placeholder="Buscar fórmula..." value={busqueda} onChange={e => setBusqueda(e.target.value)} /></div>
+                    </div>
+                    {filtradas.length === 0 && <div className="text-center mt-10 text-gray-400">No se encontraron fórmulas</div>}
+                    {filtradas.map(f => <ProduccionCard key={f.id} f={f} onDelete={(f)=>{setDelId(f.id);setModal(true)}} onAnalyze={onAnalyze} onEdit={onEdit} onClone={onClone} />)}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
